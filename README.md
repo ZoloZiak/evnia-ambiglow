@@ -23,4 +23,4 @@ The original prototype files are retained as historical reference but are not im
 
 ## Limitations
 
-The native WinUSB and Magnification bindings are intentionally conservative in this first public architecture pass. The GUI, rule engine, migration, protocol chunking, and graceful no-hardware behavior are ready; production capture backends can be added behind the interfaces without changing profiles.
+The implemented paths are real: foreground executable/title detection uses Windows ctypes, the runtime evaluates profiles on a background thread, and GUI Start/Stop/Test invoke the runtime and report unavailable hardware. The WinUSB class loads native DLLs defensively but device enumeration/control transfer still requires validating the monitor's interface and endpoint descriptors on hardware. Magnification uses `MagInitialize`/`MagGetFullscreenColorEffect` when available; otherwise identity color is returned. VLC/f.lux/video capture remain optional boundaries and are not bundled.

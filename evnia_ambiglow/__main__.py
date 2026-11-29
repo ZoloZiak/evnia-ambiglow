@@ -4,11 +4,13 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 from .core import Mode, Rule, RulesEngine, migrate_config
+from .runtime import AmbiglowRuntime
+from .transport import EvniaWinUSBTransport
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title('Evnia Ambiglow'); self.geometry('720x520'); self.config_path = Path.home()/'.evnia-ambiglow.json'; self.running=False
-        self.rules=[]; self._build(); self._load()
+        self.rules=[]; self.runtime=AmbiglowRuntime(RulesEngine(self.rules), EvniaWinUSBTransport()); self._build(); self._load()
     def _build(self):
         ttk.Label(self, text='Philips Evnia 49M2C8900', font=('Segoe UI', 16, 'bold')).pack(anchor='w', padx=18, pady=14)
         form=ttk.Frame(self); form.pack(fill='x', padx=18)
@@ -25,8 +27,15 @@ class App(tk.Tk):
         if p: self.exe.set(Path(p).name)
     def add(self):
         r=Rule(self.exe.get() or '*',self.window.get(),Mode(self.mode.get())); self.rules.append(r); self.list.insert('end',f'{r.executable}  [{r.mode.value}]  {r.window_contains}'); self._save()
-    def test(self): self.status.set('Test pattern queued (hardware transport is safely isolated).')
-    def set_running(self,v): self.running=v; self.status.set('Running' if v else 'Stopped')
+    def test(self):
+        if self.runtime.test_pattern((255, 0, 0)): self.status.set('Test red sent')
+        else: self.status.set('Hardware unavailable')
+    def set_running(self,v):
+        if v:
+            if self.runtime.start(): self.running=True; self.status.set('Running')
+            else: self.running=False; self.status.set('Hardware unavailable')
+        else:
+            self.runtime.stop(); self.running=False; self.status.set('Stopped')
     def _load(self):
         try:
             raw=json.loads(self.config_path.read_text()); data=migrate_config(raw)

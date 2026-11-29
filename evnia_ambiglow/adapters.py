@@ -1,10 +1,43 @@
 """Provider-neutral frame and foreground adapters."""
-import os
+import ctypes
 import sys
+
 class ForegroundProcess:
+    """Read the active Windows window and owning executable."""
+    def __init__(self, user32=None, kernel32=None):
+        self.user32 = user32
+        self.kernel32 = kernel32
+        if sys.platform == 'win32' and user32 is None:
+            self.user32 = ctypes.windll.user32
+            self.kernel32 = ctypes.windll.kernel32
+
+    def details(self):
+        if sys.platform != 'win32' or self.user32 is None:
+            return '', ''
+        hwnd = self.user32.GetForegroundWindow()
+        if not hwnd:
+            return '', ''
+        title = ctypes.create_unicode_buffer(512)
+        self.user32.GetWindowTextW(hwnd, title, len(title))
+        pid = ctypes.c_ulong()
+        self.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if not pid.value:
+            return '', title.value
+        process = self.kernel32.OpenProcess(0x1000, False, pid.value)
+        if not process:
+            return '', title.value
+        try:
+            path = ctypes.create_unicode_buffer(1024)
+            size = ctypes.c_ulong(len(path))
+            if self.kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
+                return path.value.rsplit('\\\\', 1)[-1], title.value
+            return '', title.value
+        finally:
+            self.kernel32.CloseHandle(process)
+
     def current(self):
-        if sys.platform != 'win32': return ''
-        return ''
+        return self.details()[0]
+
 class FrameCapture:
     def capture(self): raise NotImplementedError
 class NullCapture(FrameCapture):
