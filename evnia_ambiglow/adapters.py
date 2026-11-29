@@ -41,7 +41,27 @@ class ForegroundProcess:
 class FrameCapture:
     def capture(self): raise NotImplementedError
 class NullCapture(FrameCapture):
+    reason = 'Capture provider unavailable'
+    available = False
     def capture(self): return None
+
+class UnavailableCapture(NullCapture):
+    pass
+
+class DxcamCapture(FrameCapture):
+    """Optional Windows desktop capture through dxcam; never a hard dependency."""
+    def __init__(self, importer=None):
+        self._camera = None; self.reason = 'dxcam is not installed'; self.available = False
+        try:
+            module = (importer or __import__)('dxcam')
+            self._camera = module.create(output_color='RGB'); self.available = True; self.reason = ''
+        except Exception:
+            pass
+    def capture(self):
+        if not self._camera: return None
+        try: return self._camera.grab()
+        except Exception as exc: self.reason = str(exc); return None
+
 class VLCAdapter:
     """Optional adapter boundary; VLC is not required by the core app."""
     name = 'vlc'
