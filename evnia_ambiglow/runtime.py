@@ -2,13 +2,16 @@
 import threading
 import time
 from .core import Mode
-from .adapters import ForegroundProcess
+from .adapters import ForegroundProcess, DxcamCapture
+from .pipeline import FrameSampler, FrameProcessor
 
 class AmbiglowRuntime:
-    def __init__(self, rules, transport, foreground=None, interval=0.25, capture=None):
+    def __init__(self, rules, transport, foreground=None, interval=0.25, capture=None, sampler=None, processor=None):
         self.rules = rules
         self.transport = transport
-        self.capture = capture
+        self.capture = capture if capture is not None else DxcamCapture()
+        self.sampler = sampler or FrameSampler()
+        self.processor = processor or FrameProcessor()
         self.foreground = foreground or ForegroundProcess().details
         self.interval = interval
         self.running = False
@@ -21,8 +24,23 @@ class AmbiglowRuntime:
             return bytes(max(0, min(255, int(c))) for c in rule.color) * 44
         if rule.mode == Mode.OFF:
             return bytes(132)
-        self.last_error = getattr(self.capture, 'reason', 'Capture provider unavailable') if self.capture else 'Capture provider unavailable'
-        return None
+        if not getattr(self.capture, 'available', False):
+            self.last_error = getattr(self.capture, 'reason', 'Capture provider unavailable')
+            return None
+        frame = self.capture.capture()
+        if frame is None:
+            self.last_error = getattr(self.capture, 'reason', 'Capture provider unavailable')
+            return None
+        return self.processor.payload(self.sampler.sample(frame))
+
+    def send_current(self):
+        frame = self.frame_for_current()
+        if frame is None:
+            return False
+        if not self.transport.send(frame):
+            self.last_error = 'Hardware unavailable'
+            return False
+        return True
 
     def frame_for_current(self):
         executable, title = self.foreground()

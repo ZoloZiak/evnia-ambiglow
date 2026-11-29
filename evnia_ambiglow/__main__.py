@@ -20,7 +20,7 @@ class App(tk.Tk):
         ttk.Label(form,text='Mode').grid(row=2,column=0,sticky='w'); self.mode=tk.StringVar(value=Mode.AMBIENT.value); ttk.Combobox(form,textvariable=self.mode,values=[m.value for m in Mode],state='readonly').grid(row=2,column=1,sticky='w',padx=8)
         ttk.Button(form,text='Add profile',command=self.add).grid(row=2,column=2)
         self.list=tk.Listbox(self,height=12); self.list.pack(fill='both',expand=True,padx=18,pady=14)
-        bar=ttk.Frame(self); bar.pack(fill='x',padx=18,pady=8); self.status=tk.StringVar(value='Ready — hardware is detected at runtime.')
+        bar=ttk.Frame(self); bar.pack(fill='x',padx=18,pady=8); self.status=tk.StringVar(value='Ready — live capture: optional dxcam; numpy is optional.')
         ttk.Button(bar,text='Start',command=lambda:self.set_running(True)).pack(side='left'); ttk.Button(bar,text='Stop',command=lambda:self.set_running(False)).pack(side='left',padx=6); ttk.Button(bar,text='Test red',command=self.test).pack(side='left'); ttk.Label(bar,textvariable=self.status).pack(side='right')
     def pick(self):
         p=filedialog.askopenfilename(filetypes=[('Executable','*.exe')]);

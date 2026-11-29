@@ -23,4 +23,8 @@ The original prototype files are retained as historical reference but are not im
 
 ## Limitations
 
-The implemented paths are real: foreground executable/title detection uses Windows ctypes, the runtime evaluates profiles on a background thread, and GUI Start/Stop/Test invoke the runtime and report unavailable hardware. WinUSB now enumerates the standard USB device interface, filters VID/PID, opens the path, initializes WinUSB, sends the five vendor control transfers, and frees both handles. `static` and `off` are fully supported. `direct`, `video`, and `ambient` report `Capture provider unavailable` unless an optional dxcam provider is supplied; VLC/f.lux remain optional boundaries and are not bundled.
+The implemented paths are real: foreground executable/title detection uses Windows ctypes, the runtime evaluates profiles on a background thread, and GUI Start/Stop/Test invoke the runtime and report unavailable hardware. WinUSB now enumerates the standard USB device interface, filters VID/PID, opens the path, initializes WinUSB, sends the five vendor control transfers, and frees both handles. `static` and `off` are fully supported. `direct`, `video`, and `ambient` use the optional capture-to-44-LED sampler; install `numpy` for array frames and `dxcam` for Windows desktop capture (`python -m pip install numpy dxcam`). Without dxcam, live modes report the provider reason while the GUI remains usable.
+
+## Capture and profiles
+
+Capture is provider-neutral: any object with `available`, `reason`, and `capture()` can supply an RGB or BGRA frame. The sampler maps 24 perimeter positions (with the top-center gap) and 20 configurable rear/center positions, then applies brightness, gamma, black-floor, and smoothing before sending 132 RGB bytes. Profiles target arbitrary executable names and optional window-title text; VLC and f.lux are optional examples, not requirements.
