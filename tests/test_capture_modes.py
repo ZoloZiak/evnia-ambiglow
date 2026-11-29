@@ -11,18 +11,27 @@ class TestCaptureModes(unittest.TestCase):
         self.assertIn('dxcam', capture.reason.lower())
         self.assertIsNone(capture.capture())
 
-    def test_sampler_maps_gap_and_bar_to_44_leds(self):
-        frame = [[(x, y, 100) for x in range(8)] for y in range(6)]
-        values = FrameSampler().sample(frame)
+    def test_sampler_maps_perimeter_to_physical_front_view_positions(self):
+        # Coordinates are sampled from the front-view image; numbering is physical back-view.
+        width, height = 100, 100
+        frame = [[(x, y, 0) for x in range(width)] for y in range(height)]
+        values = FrameSampler(gap=0.10).sample(frame)
         self.assertEqual(len(values), 44)
-        self.assertLess(values[11][0], values[12][0])
-        self.assertNotEqual(values[24], values[43])
+        self.assertEqual([values[i][1] for i in range(3)], [97, 50, 3])
+        self.assertGreater(values[3][0], values[11][0])
+        self.assertGreater(values[11][0], values[12][0])
+        self.assertGreater(values[12][0], values[20][0])
+        self.assertEqual([values[i][1] for i in range(21, 24)], [3, 50, 97])
 
-    def test_sampler_accepts_bgra_and_returns_rgb_payload(self):
+    def test_sampler_accepts_bgra_and_converts_to_rgb(self):
         frame = [[(10, 20, 30, 255) for _ in range(4)] for _ in range(4)]
         payload = FrameSampler().payload(frame)
-        self.assertEqual(len(payload), 132)
-        self.assertEqual(payload[:3], bytes((10, 20, 30)))
+        self.assertEqual(payload[:3], bytes((30, 20, 10)))
+
+    def test_sampler_payload_has_44_rgb_values(self):
+        frame = [[(10, 20, 30) for _ in range(4)] for _ in range(4)]
+        payload = FrameSampler().payload(frame)
+        self.assertEqual(len(payload), 44 * 3)
 
     def test_runtime_live_mode_captures_samples_and_sends(self):
         class Capture:

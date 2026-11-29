@@ -55,12 +55,13 @@ class DxcamCapture(FrameCapture):
         try:
             module = (importer or __import__)('dxcam')
             self._camera = module.create(output_color='RGB'); self.available = True; self.reason = ''
-        except Exception:
-            pass
+        except Exception as exc:
+            self.reason = 'dxcam unavailable: ' + str(exc)
+
     def capture(self):
         if not self._camera: return None
         try: return self._camera.grab()
-        except Exception as exc: self.reason = str(exc); return None
+        except Exception as exc: self.reason = 'dxcam unavailable: ' + str(exc); return None
 
 class VLCAdapter:
     """Optional adapter boundary; VLC is not required by the core app."""

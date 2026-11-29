@@ -9,8 +9,9 @@ def _pixel(frame, x, y):
     value = frame[y][x]
     if hasattr(value, "tolist"):
         value = value.tolist()
+    # Capture backends commonly provide BGRA; normalize every 4-channel pixel to RGB.
     if len(value) >= 4:
-        value = value[:3]
+        value = (value[2], value[1], value[0])
     return tuple(max(0, min(255, int(channel))) for channel in value[:3])
 
 
@@ -35,18 +36,24 @@ class FrameSampler:
         def point(x, y):
             return _average(frame, [(max(0, min(width - 1, int(x * width))), max(0, min(height - 1, int(y * height))))])
         values = []
-        # 24 perimeter LEDs: 12 above and 12 below the panel. The two
-        # center positions face the physical top-center cable gap.
-        for index in range(24):
-            side = index // 12
-            slot = index % 12
-            if side == 0:
-                x = (0.5 - self.gap / 2) * (slot / 11) if slot else 0.0
-                y = 0.03
+        # Physical numbering is from the back: right edge bottom->top (0..2),
+        # top edge right->left (3..20), with no LED in the center gap,
+        # and left edge top->bottom (21..23). Coordinates are front-view image
+        # coordinates, so physical right is image right.
+        perimeter = []
+        for slot in range(3):
+            perimeter.append((1.0, 0.97 - 0.94 * (slot / 2)))
+        top_slots = list(range(18))
+        for slot in top_slots:
+            fraction = slot / 17
+            if fraction < 0.5:
+                x = 1.0 - (0.5 - self.gap / 2) * (fraction / 0.5)
             else:
-                x = 0.5 + self.gap / 2 + (0.5 - self.gap / 2) * (slot / 11)
-                y = 0.97
-            values.append(point(x, y))
+                x = 0.5 - self.gap / 2 - (0.5 - self.gap / 2) * ((fraction - 0.5) / 0.5)
+            perimeter.append((x, 0.03))
+        for slot in range(3):
+            perimeter.append((0.0, 0.03 + 0.94 * (slot / 2)))
+        values = [point(x, y) for x, y in perimeter]
         # 20 rear/center LEDs use a broad horizontal strip. Avoid the stand
         # by blending the strip with a higher sample when occlusion is set.
         start, end = self.bar_span
