@@ -132,3 +132,7 @@ This is not a monitor firmware replacement. It talks to the exposed USB interfac
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Anyone can fork the project, experiment, and publish independent changes under the MIT License. Changes intended for this repository must be submitted as a pull request; direct pushes to `main` are disabled.
