@@ -4,7 +4,15 @@ Thanks for improving Evnia Ambiglow.
 
 ## Freedom to experiment
 
-You can fork the repository, modify it, run it, reverse-engineer the monitor protocol, build your own tools, and publish your own derivative work under the terms of the MIT License. The license does not require permission from the maintainer for private or independent experiments.
+You can fork the repository, modify it, run it, reverse-engineer the monitor protocol, adapt it to another monitor, build your own tools, and publish derivative work under the GNU GPLv3 (or any later version) in `LICENSE`.
+
+The GPL gives you the legal freedom to experiment and redistribute modified versions. If you distribute a modified version, preserve the license and provide the corresponding source code as required by the GPL.
+
+## Upstream-first rule
+
+If your change works, please send it back here as a pull request. This is the project's explicit upstream rule: monitor support, capture fixes, performance improvements, calibration data, and other useful changes belong in the shared codebase rather than disappearing into private forks.
+
+A GPL license cannot technically force somebody to open a pull request to this specific repository. It does guarantee the source-code freedoms. The pull-request requirement is the project's contribution covenant, while `main` is protected so accepted changes enter through review rather than direct pushes.
 
 ## Getting changes into the main project
 
@@ -25,6 +33,7 @@ The `main` branch is protected. Changes intended for this repository must arrive
 
 Useful improvements include:
 
+- support for other monitor models,
 - support for more Windows capture backends,
 - better color-management providers,
 - calibration data for other Evnia hardware revisions,
