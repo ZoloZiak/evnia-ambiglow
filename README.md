@@ -131,8 +131,12 @@ This is not a monitor firmware replacement. It talks to the exposed USB interfac
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+This project is licensed under **GNU GPLv3 or any later version**. See [LICENSE](LICENSE).
+
+You may use, study, modify, port, and redistribute it, including adaptations for other monitors. If you distribute a modified version, the GPL requires you to provide the corresponding source code under the same freedoms.
+
+If your modification works with another monitor, improves the capture pipeline, or fixes hardware behavior, please send it back to this repository as a pull request. That is the project's upstream contribution rule: improvements should not disappear into private forks.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Anyone can fork the project, experiment, and publish independent changes under the MIT License. Changes intended for this repository must be submitted as a pull request; direct pushes to `main` are disabled.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
