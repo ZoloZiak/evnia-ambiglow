@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+captures/
+*.log
+*.jpg
+*.png
+*.bmp
+config.local.json
+.evnia-ambiglow.json
