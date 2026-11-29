@@ -1,30 +1,134 @@
 # Evnia Ambiglow
 
-Universal Windows desktop controller for the Philips Evnia 49M2C8900 (44 LEDs). VLC is an optional adapter, not a requirement. Profiles can target any executable and optionally a window title, with priority-based modes: off, static, direct, video, and ambient.
+A small Windows desktop controller for the rear lighting of the Philips Evnia 49M2C8900.
 
-## Quick start
+The monitor exposes 44 individually addressable RGB zones over its USB interface. This project turns that undocumented interface into a configurable lighting engine: choose a program, assign it a mode, and let the monitor react to the active window or to the captured desktop.
+
+## What it does
+
+The app watches the active Windows window and selects the highest-priority matching profile. A profile can match any executable and, optionally, text in its window title. That means the same engine can use one behavior for a game, another for a browser, a fixed color for work, and no lighting at all for a particular application.
+
+Available modes are:
+
+- **Off** – turn the rear lighting off.
+- **Static** – display a configured color on all zones.
+- **Direct** – derive zone colors from the captured desktop.
+- **Video** – use the same capture pipeline for video playback or any other visual source.
+- **Ambient** – use a broad, calmer color wash instead of sharp edge accents.
+
+The engine is application-agnostic. A media player, game, browser, editor, or any other Windows program is just another profile match.
+
+## Hardware
+
+This project targets the **Philips Evnia 49M2C8900**:
+
+- USB vendor ID: `0x0CF2`
+- USB product ID: `0xB201`
+- 44 RGB zones
+- WinUSB vendor control transfers
+
+The LED layout follows the physical numbering observed on the monitor:
 
 ```text
-python -m evnia_ambiglow
-python -m unittest discover -v
+0..2    right edge, bottom -> top
+3..11   top edge, right -> centre-right
+         physical gap
+12..20  top edge, centre-left -> left
+21..23  left edge, top -> bottom
+24..43  rear-facing centre bar, top -> bottom
 ```
 
-The Tkinter GUI stores user settings in the platform user profile, never in the repository. Hardware is optional: unavailable WinUSB devices fail safely and the GUI remains usable.
+The rear centre bar samples a configurable horizontal span of the image. Its stand-occlusion range can be compensated separately because some of those LEDs shine into the monitor stand rather than onto the wall.
+
+## Getting started
+
+You need Windows, Python 3.10 or newer, and a USB upstream connection from the monitor to the computer.
+
+```bat
+python -m venv .venv
+.venv\\Scripts\\activate
+python -m pip install -r requirements-dev.txt
+python -m evnia_ambiglow
+```
+
+For desktop-reactive modes, install the optional capture stack:
+
+```bat
+python -m pip install numpy dxcam
+```
+
+Without a capture provider, the app still works in **Off** and **Static** modes and reports why live modes are unavailable instead of silently pretending to run.
+
+## Profiles
+
+The desktop app lets you add a profile by executable name, optionally restrict it by window-title text, choose a mode, and start or stop the runtime. Settings are stored in the user profile, not in the repository.
+
+A profile match is evaluated by:
+
+1. enabled state,
+2. executable match,
+3. optional window-title match,
+4. rule priority,
+5. insertion order as the final tie-breaker.
+
+The core engine does not require a specific media player or color-temperature application. Screen capture and color correction are providers behind small interfaces, so other Windows capture or color-management backends can be added without rewriting the profile engine.
 
 ## Architecture
 
-- `evnia_ambiglow.core`: profiles/rules, migration, provider-neutral color chain, verified five-chunk LED protocol.
-- `transport`: isolated WinUSB transport seam for VID 0CF2 / PID B201.
-- `adapters`: generic capture/foreground seams and VLC example adapter.
-- `color`: Windows Magnification API primary path and optional f.lux fallback.
-- `__main__`: standard-library Tkinter desktop GUI.
+```text
+active window
+     |
+     v
+profile/rule engine  ---> selected lighting mode
+                              |
+              +---------------+---------------+
+              |                               |
+        static/off                       live capture
+              |                               |
+              +---------------+---------------+
+                              v
+                 44-zone frame sampler
+                              |
+                 brightness / gamma /
+                 black-floor / smoothing
+                              |
+                              v
+                    132-byte RGB payload
+                              |
+                              v
+                    WinUSB five-chunk writer
+                              |
+                              v
+                    Philips Evnia 49M2C8900
+```
 
-The original prototype files are retained as historical reference but are not imported by the application.
+The repository is deliberately split into small pieces:
+
+- `evnia_ambiglow/core.py` – modes, profiles, priority rules, migration, and the verified five-chunk payload layout.
+- `evnia_ambiglow/pipeline.py` – physical 44-zone sampling and RGB processing.
+- `evnia_ambiglow/runtime.py` – background controller shared by the GUI and headless callers.
+- `evnia_ambiglow/transport.py` – WinUSB enumeration, device opening, control transfers, and cleanup.
+- `evnia_ambiglow/adapters.py` – foreground-window detection and optional desktop capture.
+- `evnia_ambiglow/color.py` – provider boundary for Windows color correction and fallback providers.
+- `evnia_ambiglow/__main__.py` – the Tkinter desktop interface.
+
+## Tests
+
+The project uses the Python standard-library test runner:
+
+```bat
+python -m unittest discover -s tests -v
+python -m compileall -q evnia_ambiglow tests
+```
+
+The tests cover profile matching and priority, configuration migration, physical LED mapping, BGRA-to-RGB conversion, payload size and chunking, runtime behavior, capture fallback, and native WinUSB seams.
 
 ## Limitations
 
-The implemented paths are real: foreground executable/title detection uses Windows ctypes, the runtime evaluates profiles on a background thread, and GUI Start/Stop/Test invoke the runtime and report unavailable hardware. WinUSB now enumerates the standard USB device interface, filters VID/PID, opens the path, initializes WinUSB, sends the five vendor control transfers, and frees both handles. `static` and `off` are fully supported. `direct`, `video`, and `ambient` use the optional capture-to-44-LED sampler; install `numpy` for array frames and `dxcam` for Windows desktop capture (`python -m pip install numpy dxcam`). Without dxcam, live modes report the provider reason while the GUI remains usable.
+The WinUSB path is implemented for this monitor, but the application cannot be tested against every hardware revision without the physical device attached. Desktop capture depends on Windows graphics support and the optional `dxcam` package. Color correction is provider-based: the app can fall back cleanly when a provider is unavailable, but no third-party color-temperature application is required by the core engine.
 
-## Capture and profiles
+This is not a monitor firmware replacement. It talks to the exposed USB interface and leaves the monitor's own firmware in control of the LEDs.
 
-Capture is provider-neutral: any object with `available`, `reason`, and `capture()` can supply an RGB or BGRA frame. The sampler maps 24 perimeter positions (with the top-center gap) and 20 configurable rear/center positions, then applies brightness, gamma, black-floor, and smoothing before sending 132 RGB bytes. Profiles target arbitrary executable names and optional window-title text; VLC and f.lux are optional examples, not requirements.
+## License
+
+MIT. See [LICENSE](LICENSE).
