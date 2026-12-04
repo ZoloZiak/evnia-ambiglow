@@ -10,3 +10,5 @@ captures/
 *.bmp
 config.local.json
 .evnia-ambiglow.json
+# runtime state written by ambilight.py / Studio (snapshot lives in research/recovered/config.json)
+/config.json

@@ -1,0 +1,33 @@
+{
+  "num_left": 10,
+  "num_top": 24,
+  "num_right": 10,
+  "flip_left": false,
+  "flip_top": false,
+  "flip_right": false,
+  "zone_depth": 0.15,
+  "center_width": 0.7,
+  "stand_start": 31,
+  "stand_end": 36,
+  "stand_dim": 0.25,
+  "stand_boost": 1.25,
+  "peak_weight": 0.12,
+  "smooth_alpha": 0.85,
+  "led_hz": 120,
+  "brightness": 1.0,
+  "gamma": 1.8,
+  "black_floor": 12,
+  "saturation": 1.35,
+  "kelvin": 4500,
+  "auto_flux": true,
+  "gain_r": 1.0,
+  "gain_g": 1.0,
+  "gain_b": 1.0,
+  "idle_rgb": [
+    108,
+    0,
+    0
+  ],
+  "target_fps": 30,
+  "force_live": false
+}

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8" />
+<title>Evnia 49M2C8900 Ambilight Studio</title>
+<style>
+  :root { --bg:#0d1016; --card:#161b24; --border:#252d3b; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+  body { margin:0; padding:18px; background:var(--bg); color:var(--text); }
+  h1 { margin:0 0 12px; font-size:18px; display:flex; align-items:center; gap:12px; }
+  .badge { font-size:12px; padding:3px 8px; border-radius:6px; background:#1f2937; color:#93c5fd; }
+  .grid { display:grid; grid-template-columns: 1.4fr 1fr; gap:16px; max-width:1400px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; }
+  .stage { position:relative; width:100%; aspect-ratio:32/9; background:#05070a; border-radius:8px; overflow:hidden; margin-top:26px; margin-bottom:10px; }
+  .stage-wrap { position:relative; padding:26px 28px 12px; background:#090b10; border-radius:10px; border:1px solid var(--border); }
+  #preview { width:100%; height:100%; object-fit:fill; display:block; opacity:0.9; }
+  .crop-box { position:absolute; top:0; bottom:0; border:2px dashed rgba(88,166,255,0.65); pointer-events:none; }
+  .led { position:absolute; width:16px; height:16px; border-radius:4px; border:1px solid rgba(255,255,255,0.28); font-size:8px; display:flex; align-items:center; justify-content:center; color:#fff; text-shadow:0 1px 2px #000; cursor:pointer; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:8px 0; font-size:13px; }
+  .row label { color:var(--muted); min-width:165px; }
+  .row input[type=range] { flex:1; }
+  .val { width:52px; text-align:right; font-variant-numeric:tabular-nums; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  button { background:#212836; color:var(--text); border:1px solid var(--border); padding:6px 10px; border-radius:6px; cursor:pointer; font-size:12px; }
+  button:hover { border-color:var(--accent); }
+  button.active { background:#1d4ed8; border-color:#3b82f6; }
+  .meta { font-size:12px; color:var(--muted); display:flex; gap:16px; margin-bottom:10px; }
+</style>
+</head>
+<body>
+<h1>Evnia 49M2C8900 Ambilight Studio <span class="badge" id="modeBadge">...</span></h1>
+<div class="meta">
+  <div>Aktívne okno: <strong id="fgProc">-</strong></div>
+  <div>FPS: <strong id="fpsVal">0</strong></div>
+  <div>Aktívna oblasť X: <strong id="boundsVal">-</strong></div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:13px;">Live obraz + 44 LED zón (klik na LEDku ju rozsvieti na monitore)</strong>
+      <button id="forceBtn" onclick="toggleForce()">Global Override (mimo VLC): OFF</button>
+    </div>
+    <div class="stage-wrap" id="stageWrap">
+      <div class="stage" id="stage">
+        <img id="preview" alt="" />
+        <div class="crop-box" id="cropBox"></div>
+      </div>
+    </div>
+    <div class="btns">
+      <button onclick="testSide('left')">Test Ľavá (21-23)</button>
+      <button onclick="testSide('top')">Test Horná (3-20)</button>
+      <button onclick="testSide('right')">Test Pravá (0-2)</button>
+      <button onclick="testSide('center')">Test Stred (24-43)</button>
+      <button onclick="flip('flip_left')">Otočiť Ľavú</button>
+      <button onclick="flip('flip_top')">Otočiť Hornú</button>
+      <button onclick="flip('flip_right')">Otočiť Pravú</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:13px;">Kalibrácia obrazu &amp; f.lux</strong>
+      <button id="fluxBtn" onclick="toggleFlux()">Auto f.lux: ON</button>
+    </div>
+    <div class="row"><label>Teplota (manuálne K)</label><input type="range" min="1200" max="6500" step="100" id="kelvin" oninput="upd('auto_flux', false); upd('kelvin', +this.value)" /><span class="val" id="v_kelvin"></span></div>
+    <div class="row"><label>Hĺbka okrajov 45° (0-23)</label><input type="range" min="0.05" max="0.45" step="0.01" id="zone_depth" oninput="upd('zone_depth', +this.value)" /><span class="val" id="v_zone_depth"></span></div>
+    <div class="row"><label>Šírka pozadia (24-43)</label><input type="range" min="0.20" max="1.00" step="0.05" id="center_width" oninput="upd('center_width', +this.value)" /><span class="val" id="v_center_width"></span></div>
+    <div class="row"><label>Stojan kryje LED (od-do)</label>
+      <input type="range" min="24" max="43" step="1" id="stand_start" oninput="upd('stand_start', +this.value)" />
+      <input type="range" min="24" max="43" step="1" id="stand_end" oninput="upd('stand_end', +this.value)" />
+      <span class="val" id="v_stand_range"></span>
+    </div>
+    <div class="row"><label>Boost okolo stojana</label><input type="range" min="1.0" max="1.8" step="0.05" id="stand_boost" oninput="upd('stand_boost', +this.value)" /><span class="val" id="v_stand_boost"></span></div>
+    <div class="row"><label>Peak mix (90th pct)</label><input type="range" min="0" max="1" step="0.05" id="peak_weight" oninput="upd('peak_weight', +this.value)" /><span class="val" id="v_peak_weight"></span></div>
+    <div class="row"><label>Odozva (smoothing)</label><input type="range" min="0.1" max="1.0" step="0.05" id="smooth_alpha" oninput="upd('smooth_alpha', +this.value)" /><span class="val" id="v_smooth_alpha"></span></div>
+    <div class="row"><label>Sýtosť (saturation)</label><input type="range" min="0.5" max="2.0" step="0.05" id="saturation" oninput="upd('saturation', +this.value)" /><span class="val" id="v_saturation"></span></div>
+    <div class="row"><label>Gamma (tmavé scény)</label><input type="range" min="0.5" max="2.8" step="0.05" id="gamma" oninput="upd('gamma', +this.value)" /><span class="val" id="v_gamma"></span></div>
+    <div class="row"><label>Black floor (noise gate)</label><input type="range" min="0" max="35" step="1" id="black_floor" oninput="upd('black_floor', +this.value)" /><span class="val" id="v_black_floor"></span></div>
+    <div class="row"><label>Jas (brightness)</label><input type="range" min="0.1" max="1.5" step="0.05" id="brightness" oninput="upd('brightness', +this.value)" /><span class="val" id="v_brightness"></span></div>
+    <div class="row"><label>Red / Green / Blue Gain</label>
+      <input type="range" min="0.3" max="1.5" step="0.05" id="gain_r" oninput="upd('gain_r', +this.value)" title="R" />
+      <input type="range" min="0.3" max="1.5" step="0.05" id="gain_g" oninput="upd('gain_g', +this.value)" title="G" />
+      <input type="range" min="0.3" max="1.5" step="0.05" id="gain_b" oninput="upd('gain_b', +this.value)" title="B" />
+    </div>
+  </div>
+</div>
+
+<script>
+const stageWrap = document.getElementById("stageWrap");
+const ledEls = [];
+let curCfg = {};
+
+function buildLeds() {
+  for (let i = 0; i < 44; i++) {
+    const el = document.createElement("div");
+    el.className = "led";
+    el.textContent = i;
+    el.onclick = () => fetch("/api/test_led", {method:"POST", body:JSON.stringify({index:i, duration:1.5})});
+    if (i <= 2) {
+      // Right edge, bottom -> top (front view)
+      el.style.right = "6px";
+      el.style.top = (76 - i * 24) + "%";
+    } else if (i <= 11) {
+      // Top right half (3..11), right -> center-right
+      el.style.top = "5px";
+      el.style.left = (92 - (i - 3) * (38 / 8)) + "%";
+    } else if (i <= 20) {
+      // Top left half (12..20), center-left -> left (gap between 11 and 12)
+      el.style.top = "5px";
+      el.style.left = (42 - (i - 12) * (38 / 8)) + "%";
+    } else if (i <= 23) {
+      // Left edge, top -> bottom (front view)
+      el.style.left = "6px";
+      el.style.top = (28 + (i - 21) * 24) + "%";
+    } else {
+      // Center vertical bar (24..43), top -> bottom
+      el.style.left = "calc(50% - 8px)";
+      el.style.top = (20 + (i - 24) * (74 / 19)) + "%";
+      el.style.width = "14px";
+      el.style.height = "9px";
+      el.style.fontSize = "7px";
+    }
+    stageWrap.appendChild(el);
+    ledEls.push(el);
+  }
+}
+buildLeds();
+
+async function upd(k, v) {
+  curCfg[k] = v;
+  const lbl = document.getElementById("v_" + k);
+  if (lbl) lbl.textContent = v;
+  await fetch("/api/config", {method:"POST", body:JSON.stringify({[k]: v})});
+}
+async function toggleForce() { await upd("force_live", !curCfg.force_live); }
+async function toggleFlux() { await upd("auto_flux", !curCfg.auto_flux); }
+async function flip(k) { await upd(k, !curCfg[k]); }
+async function testSide(side) { await fetch("/api/test_led", {method:"POST", body:JSON.stringify({side, duration:1.5})}); }
+
+let initialized = false;
+async function poll() {
+  try {
+    const r = await fetch("/api/state");
+    const {state, config} = await r.json();
+    curCfg = config;
+    document.getElementById("modeBadge").textContent = state.mode.toUpperCase();
+    document.getElementById("fgProc").textContent = state.fg_proc || "-";
+    document.getElementById("fpsVal").textContent = state.fps;
+    document.getElementById("boundsVal").textContent = state.active_bounds.join(" .. ");
+    const fb = document.getElementById("forceBtn");
+    fb.textContent = "Global Override (mimo VLC): " + (config.force_live ? "ON" : "OFF");
+    fb.className = config.force_live ? "active" : "";
+    const axb = document.getElementById("fluxBtn");
+    if (axb) {
+      const fw = state.flux_white ? ` (${state.flux_white.join("/")})` : "";
+      axb.textContent = "Auto f.lux (MagAPI): " + (config.auto_flux ? "ON" + fw : "OFF");
+      axb.className = config.auto_flux ? "active" : "";
+    }
+
+    if (state.preview_jpg_b64) {
+      document.getElementById("preview").src = "data:image/jpeg;base64," + state.preview_jpg_b64;
+    }
+    const [x0, x1] = state.active_bounds;
+    const cb = document.getElementById("cropBox");
+    cb.style.left = (x0 / 5120 * 100) + "%";
+    cb.style.width = ((x1 - x0) / 5120 * 100) + "%";
+
+    state.leds.forEach((rgb, i) => {
+      if (ledEls[i]) {
+        ledEls[i].style.background = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        const occluded = (i >= config.stand_start && i <= config.stand_end);
+        ledEls[i].style.opacity = occluded ? "0.45" : "1";
+        ledEls[i].style.borderStyle = occluded ? "dashed" : "solid";
+      }
+    });
+    const sr = document.getElementById("v_stand_range");
+    if (sr) sr.textContent = `${config.stand_start}-${config.stand_end}`;
+
+    if (!initialized) {
+      for (const k of ["kelvin","zone_depth","center_width","stand_start","stand_end","stand_boost","peak_weight","smooth_alpha","saturation","gamma","black_floor","brightness","gain_r","gain_g","gain_b"]) {
+        const el = document.getElementById(k);
+        if (el) el.value = config[k];
+        const v = document.getElementById("v_" + k);
+        if (v) v.textContent = config[k];
+      }
+      initialized = true;
+    }
+  } catch (e) {}
+  setTimeout(poll, 140);
+}
+poll();
+</script>
+</body>
+</html>
