@@ -14,6 +14,9 @@
 
 ## Phase 1 – fix the known issue and merge
 
+- [ ] Hot-plug: a process started before the Evnia was attached stays in `static`/fps 0 forever (stale DXGI outputs; `find_evnia_output_idx` never recovers). Workaround: `scripts/restart_ambilight.ps1`. Fix: re-create factory in a fresh way or self-restart when output appears.
+- [ ] Monitor USB hub sometimes fails enumeration after USB-C attach (`VID_0000&PID_0002 Device Descriptor Request Failed`); fixed by `pnputil /remove-device` + `/scan-devices` via elevated relay.
+- [ ] DRM video (Chrome hardware overlay / Widevine) captures as black – document workaround (Chrome hardware acceleration off) or accept.
 - [ ] "Only part of the strip lights": verify 5-chunk write + direct mode init lights all 44 zones.
 - [ ] Port useful parts of the Tkinter rewrite (rules engine, tests) onto the working core – merge, don't replace.
 
