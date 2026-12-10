@@ -22,6 +22,8 @@ from pathlib import Path
 import dxcam
 import numpy as np
 from PIL import Image
+from edge_sampler import sample_edge_zone
+from evnia_ambiglow.profiles import apply_profile, profile_config, smoothing_steps
 
 BASE_DIR = Path(__file__).parent
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -33,6 +35,10 @@ TOTAL_LEDS = 44
 STUDIO_PORT = 8765
 
 DEFAULT_CONFIG = {
+    "profile": "static",
+    "mode": "static",
+    "sharp_edges": False,
+    "attack_alpha": 0.0,
     "num_left": 10,
     "num_top": 24,
     "num_right": 10,
@@ -69,6 +75,7 @@ if CONFIG_PATH.exists():
         config.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
     except Exception:
         pass
+config = apply_profile(config, config.get("profile", "static"))
 
 live_state = {
     "fg_proc": "",
@@ -167,18 +174,24 @@ class EvniaWinUSB:
         self.hfile = None
         self.wh = ctypes.c_void_p()
         self.just_reconnected = False
+        self.retry_after = 0.0
         self.try_open()
 
     def is_open(self) -> bool:
         return bool(self.wh)
 
     def try_open(self) -> bool:
+        if time.monotonic() < self.retry_after:
+            return False
         self.close()
         try:
             self.open()
             self.just_reconnected = True
+            live_state["hardware"] = "USB otvorené"
             return True
-        except Exception:
+        except Exception as exc:
+            live_state["hardware"] = str(exc)
+            self.retry_after = time.monotonic() + 1
             return False
 
     def open(self) -> None:
@@ -217,9 +230,13 @@ class EvniaWinUSB:
         arr = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
         xfer = wt.ULONG()
         ok = bool(winusb.WinUsb_ControlTransfer(self.wh, pkt, arr, len(data), ctypes.byref(xfer), None))
-        if not ok:
+        if not ok or xfer.value != len(data):
+            live_state['hardware'] = f'USB zápis zlyhal: {xfer.value}/{len(data)} B, chyba {ctypes.get_last_error()}'
             self.close()
-        return ok
+            self.retry_after = time.monotonic() + 1
+            return False
+        live_state['hardware'] = 'USB zápis OK'
+        return True
 
     def write_leds(self, rgb_bytes: bytes) -> bool:
         """Write the 44xRGB buffer using EvniaServe's real 5-chunk protocol.
@@ -232,12 +249,12 @@ class EvniaWinUSB:
         if len(rgb_bytes) != TOTAL_LEDS * 3:
             return False
         chunks = ((0xE300, 9), (0xE309, 27), (0xE324, 27), (0xE33F, 9), (0xE348, 60))
-        ok = True
         pos = 0
         for addr, size in chunks:
-            ok = self.write_reg(addr, rgb_bytes[pos:pos + size]) and ok
+            if not self.write_reg(addr, rgb_bytes[pos:pos + size]):
+                return False
             pos += size
-        return ok
+        return True
 
     def set_mode_static(self, r: int, g: int, b: int) -> None:
         self.write_reg(0x0023, b"\x04")
@@ -327,21 +344,18 @@ def get_foreground_process_name() -> str:
 
 
 def find_evnia_output_idx() -> int | None:
-    try:
-        # Reset dxcam factory so hot-plugged monitors are re-enumerated
-        dxcam.__factory = dxcam.DXFactory()
-    except Exception:
-        pass
-    for idx in range(4):
+    import re
+    for attempt in range(2):
         try:
-            cam = dxcam.create(output_idx=idx, output_color="BGRA")
-            f = cam.grab()
-            if f is not None and f.shape[1] >= 5120:
-                cam.release()
-                return idx
-            cam.release()
+            if attempt:
+                # DXFactory() returns the stale singleton; re-enumerate its outputs.
+                # Called only with no camera active.
+                dxcam.__factory.__init__()
+            match = re.search(r"Device\[0\] Output\[(\d+)\]: Res:\(5120,\s*1440\)", dxcam.output_info())
+            if match:
+                return int(match[1])
         except Exception:
-            break
+            return None
     return None
 
 
@@ -398,7 +412,7 @@ def apply_color_pipeline(leds_rgb: np.ndarray, cfg: dict) -> np.ndarray:
         k_val = float(read_live_flux_kelvin())
     k_mult = kelvin_to_rgb_mult(k_val)
     gains = np.array([cfg.get("gain_r", 1.0), cfg.get("gain_g", 1.0), cfg.get("gain_b", 1.0)], dtype=np.float32)
-    x = x * k_mult * gains * float(cfg.get("brightness", 1.0))
+    x = x * k_mult * gains * float(cfg.get("brightness", 1.0)) * (0.45 if cfg.get('profile') == 'office' else 1.0)
     return np.clip(x * 255.0, 0, 255)
 
 
@@ -421,14 +435,15 @@ def sample_44_leds(frame_bgra: np.ndarray, cfg: dict) -> tuple[np.ndarray, tuple
     band_x = max(4, int(aw * depth * 0.7))
 
     leds = np.zeros((TOTAL_LEDS, 3), dtype=np.float32)
+    edge_sample = sample_edge_zone if cfg.get("sharp_edges", False) else sample_zone_color
 
     # 0..2: Right edge, bottom -> top (3 LEDs)
-    ys_r = np.linspace(0, ah, 4, dtype=int)
+    ys_r = np.linspace(band_y if cfg.get('sharp_edges') else 0, ah, 4, dtype=int)
     w_rx = np.linspace(0.2, 1.0, band_x, dtype=np.float32)[None, :]
     for i in range(3):
         idx_y = i if cfg.get("flip_right") else (2 - i)
         patch = active[ys_r[idx_y]:ys_r[idx_y + 1], aw - band_x:, :]
-        leds[i] = sample_zone_color(patch, np.broadcast_to(w_rx, patch.shape[:2]), peak_w)
+        leds[i] = edge_sample(patch, np.broadcast_to(w_rx, patch.shape[:2])) if cfg.get("sharp_edges", False) else edge_sample(patch, np.broadcast_to(w_rx, patch.shape[:2]), peak_w)
 
     # 3..20: Top edge, right -> left (18 LEDs, with center gap between 11 and 12)
     # 3..11 (9 LEDs) = right half (55%..100%), 12..20 (9 LEDs) = left half (0%..45%)
@@ -439,19 +454,19 @@ def sample_44_leds(frame_bgra: np.ndarray, cfg: dict) -> tuple[np.ndarray, tuple
         # 3..11: right -> center-right
         idx_r = i if cfg.get("flip_top") else (8 - i)
         patch_r = active[:band_y, xs_top_r[idx_r]:xs_top_r[idx_r + 1], :]
-        leds[3 + i] = sample_zone_color(patch_r, np.broadcast_to(w_ty, patch_r.shape[:2]), peak_w)
+        leds[3 + i] = edge_sample(patch_r, np.broadcast_to(w_ty, patch_r.shape[:2])) if cfg.get("sharp_edges", False) else edge_sample(patch_r, np.broadcast_to(w_ty, patch_r.shape[:2]), peak_w)
         # 12..20: center-left -> left
         idx_l = i if cfg.get("flip_top") else (8 - i)
         patch_l = active[:band_y, xs_top_l[idx_l]:xs_top_l[idx_l + 1], :]
-        leds[12 + i] = sample_zone_color(patch_l, np.broadcast_to(w_ty, patch_l.shape[:2]), peak_w)
+        leds[12 + i] = edge_sample(patch_l, np.broadcast_to(w_ty, patch_l.shape[:2])) if cfg.get("sharp_edges", False) else edge_sample(patch_l, np.broadcast_to(w_ty, patch_l.shape[:2]), peak_w)
 
     # 21..23: Left edge, top -> bottom (3 LEDs)
-    ys_l = np.linspace(0, ah, 4, dtype=int)
+    ys_l = np.linspace(band_y if cfg.get('sharp_edges') else 0, ah, 4, dtype=int)
     w_lx = np.linspace(1.0, 0.2, band_x, dtype=np.float32)[None, :]
     for i in range(3):
         idx_y = (2 - i) if cfg.get("flip_left") else i
         patch = active[ys_l[idx_y]:ys_l[idx_y + 1], :band_x, :]
-        leds[21 + i] = sample_zone_color(patch, np.broadcast_to(w_lx, patch.shape[:2]), peak_w)
+        leds[21 + i] = edge_sample(patch, np.broadcast_to(w_lx, patch.shape[:2])) if cfg.get("sharp_edges", False) else edge_sample(patch, np.broadcast_to(w_lx, patch.shape[:2]), peak_w)
 
     # 24..43: Center vertical bar (rear-facing ambient wash, wide horizontal horizon)
     cw = max(0.15, min(1.0, float(cfg.get("center_width", 0.70))))
@@ -524,6 +539,8 @@ class StudioHandler(BaseHTTPRequestHandler):
         data = json.loads(body.decode("utf-8"))
         if self.path == "/api/config":
             with state_lock:
+                if "profile" in data:
+                    config.update(profile_config(data["profile"]))
                 for k, v in data.items():
                     if k in DEFAULT_CONFIG:
                         config[k] = v
@@ -609,7 +626,9 @@ def main() -> None:
             proc = get_foreground_process_name()
             with state_lock:
                 cfg = dict(config)
-            want_direct = (proc == "vlc.exe") or bool(cfg.get("force_live")) or (time.time() < test_override["until"])
+            # The selected profile is the source of truth; foreground/VLC is only
+            # a backwards-compatible live override when explicitly requested.
+            want_direct = (cfg.get("mode") == "live") or (time.time() < test_override["until"])
 
             if time.time() < test_override["until"] and test_override["leds"] is not None:
                 if not direct_active:
@@ -626,6 +645,7 @@ def main() -> None:
 
             if want_direct:
                 if ensure_cam() is None:
+                    live_state.update(mode='waiting', capture='Čakám na výstup Evnie 5120 × 1440', fps=0.0)
                     time.sleep(1.0)
                     continue
                 cap_fps = max(15, int(cfg.get("target_fps", 30)))
@@ -647,8 +667,14 @@ def main() -> None:
 
                 now_perf = time.perf_counter()
                 if now_perf - last_sample_ts >= (1.0 / cap_fps):
-                    frame = cam.get_latest_frame()
+                    try:
+                        frame = cam.get_latest_frame()
+                    except Exception as exc:
+                        live_state.update(capture=str(exc), fps=0.0)
+                        drop_cam()
+                        continue
                     if frame is not None:
+                        live_state['capture'] = f'{frame.shape[1]} × {frame.shape[0]}'
                         target, bounds, small = sample_44_leds(frame, cfg)
                         dt_s = max(now_perf - last_sample_ts, 1e-3)
                         fps_ema = fps_ema * 0.9 + (1.0 / dt_s) * 0.1
@@ -668,17 +694,18 @@ def main() -> None:
                                 live_state["preview_jpg_b64"] = b64
 
                 # 120 Hz asymmetric attack/decay interpolation (fast flash attack, smooth fade-out)
-                decay_30 = float(cfg.get("smooth_alpha", 0.65))
-                attack_30 = max(decay_30, 0.92)
-                step_decay = 1.0 if decay_30 >= 0.99 else (1.0 - (1.0 - decay_30) ** (cap_fps / led_hz))
-                step_attack = 1.0 - (1.0 - attack_30) ** (cap_fps / led_hz)
+                step_decay, step_attack = smoothing_steps(cfg, cap_fps, led_hz)
                 rising = target > current
                 step_a = np.where(rising, step_attack, step_decay)
                 current = current * (1.0 - step_a) + target * step_a
                 u8 = np.clip(current, 0, 255).astype(np.uint8)
                 raw = u8.tobytes()
-                if raw != last_sent_bytes:
-                    dev.write_leds(raw)
+                if direct_active and raw != last_sent_bytes:
+                    if not dev.write_leds(raw):
+                        direct_active = False
+                        last_sent_bytes = b''
+                        continue
+                    live_state['hardware'] = 'USB: potvrdený zápis 44 zón'
                     last_sent_bytes = raw
                     with state_lock:
                         live_state["leds"] = u8.tolist()
@@ -692,7 +719,7 @@ def main() -> None:
                     cam.stop()
                     cam_running = False
                 idle_arr = np.array(cfg["idle_rgb"], dtype=np.float32)
-                if direct_active or not np.allclose(current[0], idle_arr) or getattr(dev, "just_reconnected", False):
+                if not dev.is_open() or direct_active or not np.allclose(current[0], idle_arr) or getattr(dev, "just_reconnected", False):
                     if dev.is_open() or dev.try_open():
                         dev.just_reconnected = False
                         dev.set_mode_static(int(idle_arr[0]), int(idle_arr[1]), int(idle_arr[2]))
