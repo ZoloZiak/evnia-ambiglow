@@ -358,6 +358,15 @@ def detect_active_x_bounds(small_bgr: np.ndarray) -> tuple[int, int]:
     return x0, x1
 
 
+def peak90_u8(pixels: np.ndarray) -> np.ndarray:
+    """Linear 90th percentile for N x 3 pixels, without generic quantile dispatch."""
+    lo, rem = divmod(9 * (len(pixels) - 1), 10)
+    hi = lo + bool(rem)
+    ordered = np.partition(pixels.T, (lo, hi), axis=-1)
+    lower = ordered[:, lo].astype(np.float32)
+    return lower + (ordered[:, hi] - lower) * (rem / 10.0)
+
+
 def sample_zone_color(patch_bgr: np.ndarray, weights_2d: np.ndarray, peak_weight: float) -> np.ndarray:
     if patch_bgr.size == 0:
         return np.zeros(3, dtype=np.float32)
@@ -365,7 +374,7 @@ def sample_zone_color(patch_bgr: np.ndarray, weights_2d: np.ndarray, peak_weight
     w = weights_2d.reshape(-1, 1)
     w_mean = (flat * w).sum(axis=0) / (w.sum() + 1e-6)
     if peak_weight > 0.01:
-        p90 = np.percentile(flat, 90, axis=0)
+        p90 = peak90_u8(patch_bgr.reshape(-1, 3))
         bgr = w_mean * (1.0 - peak_weight) + p90 * peak_weight
     else:
         bgr = w_mean
