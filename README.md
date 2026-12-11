@@ -2,6 +2,8 @@
 
 A small Windows desktop controller for the rear lighting of the Philips Evnia 49M2C8900.
 
+> **Handoff status:** the Tkinter app and its 25-test suite work, but the direct Python WinUSB path currently fails at `WinUsb_Initialize`. The known working reference path is Philips Precision Center / Chromium-Electron → `EvniaServe.exe` → `http://localhost:10010/EvniaHub` → WinUSB. The next implementation phase is the own-app `VendorHubBackend`; do not claim hardware functionality from unit tests alone. See [AGENT_HANDOFF.md](AGENT_HANDOFF.md) and [docs/TODO.md](docs/TODO.md).
+
 The monitor exposes 44 individually addressable RGB zones over its USB interface. This project turns that undocumented interface into a configurable lighting engine: choose a program, assign it a mode, and let the monitor react to the active window or to the captured desktop.
 
 ## What it does

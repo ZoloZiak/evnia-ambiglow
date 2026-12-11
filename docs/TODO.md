@@ -1,50 +1,162 @@
-# Durable TODO
+# Durable TODO — Evnia Ambiglow
 
-**Status (4 Dec):** Phase 0 active. The original working app was recovered; the Tkinter rewrite never reached hardware. See `docs/AUDIT-2026-12-04.md`. The 30 Nov VendorHub plan is superseded.
+**Status (10 Dec, rewritten):** Phase 0 recovery is done. Baseline commit
+`9c7adc8` on branch `restore/original-ambilight`, **2 commits unpushed**,
+working tree dirty. The cron perf-loop (9 ticks, 18:25–22:56) measured
+sampler freshness in a circle and never touched the feature the user
+actually asked for: background-as-extension, not background-as-stretch.
+This file is now the single source of truth — update it every tick,
+checkboxes only flip after evidence, not after "should work now".
 
-## Phase 0 – get back to the last known-good state
+## Phase -1 — Housekeeping (blocks everything else, do first)
+
+- [ ] `git add -A && git commit` the current dirty tree (telemetry patch +
+      research/spike docs) with a real message, not a vague one.
+- [ ] `git push origin restore/original-ambilight` — clears the 2 unpushed
+      commits (`9c7adc8`, `57c57c7`). Never let this branch sit ahead of
+      origin across a context handoff again.
+- [ ] Decide `main` vs `restore/original-ambilight`: either merge or document
+      why the recovery branch stays separate. `AGENT_HANDOFF.md` must say
+      which branch is truth.
+
+## Phase 0 — get back to the last known-good state (carried over, mostly done)
 
 - [x] Recover `ambilight.py` / `studio.html` / `config.json` byte-exact (now at repo root; snapshot in `research/recovered/`).
 - [x] Commit the recovered originals to git (branch `restore/original-ambilight`).
-- [ ] Decide device owner: quit Precision Center / stop `EvniaServe.exe` (remove from autostart) while Ambilight runs.
-- [ ] Connect the notebook to the Evnia (USB upstream); confirm `USB\VID_0CF2&PID_B201` is present.
-- [ ] Run the original, open `http://127.0.0.1:8765`, test all 44 LEDs via `/api/test_led`.
-- [ ] Test VLC live mode end-to-end.
-- [x] Hidden autostart: HKCU Run `EvniaAmbilight` -> `wscript.exe //B //NoLogo scripts\ambilight_hidden.vbs` (reboot test pending).
+- [x] Hidden autostart: HKCU Run `EvniaAmbilight` -> `wscript.exe //B //NoLogo scripts\ambilight_hidden.vbs`.
+- [x] Device owner conflict with Precision Center/EvniaServe resolved enough for live runs (see Phase 1 for the recurring re-occupation bug).
+- [x] USB upstream confirmed; `/api/test_led` exercised during zone-mapping work (verify 18/44 zones note is still current, not stale).
+- [x] VLC live mode tested end-to-end multiple times (10 Dec ticks).
 
-## Phase 1 – fix the known issue and merge
+## Phase 1 — Unresolved user-reported bugs (10 Dec, still open)
 
-- [ ] Hot-plug: a process started before the Evnia was attached stays in `static`/fps 0 forever (stale DXGI outputs; `find_evnia_output_idx` never recovers). Workaround: `scripts/restart_ambilight.ps1`. Fix: re-create factory in a fresh way or self-restart when output appears.
-- [ ] Monitor USB hub sometimes fails enumeration after USB-C attach (`VID_0000&PID_0002 Device Descriptor Request Failed`); fixed by `pnputil /remove-device` + `/scan-devices` via elevated relay.
-- [ ] DRM video (Chrome hardware overlay / Widevine) captures as black – document workaround (Chrome hardware acceleration off) or accept.
-- [ ] "Only part of the strip lights": verify 5-chunk write + direct mode init lights all 44 zones.
-- [ ] Port useful parts of the Tkinter rewrite (rules engine, tests) onto the working core – merge, don't replace.
+- [ ] **Mode switching broken outside VLC.** User (10 Dec): "stále nemám
+      funkčnú appku kde si môžem prepínať módy... teraz to nejde vôbec lebo
+      to nie je vlc". `profiles.py` only exposes office/film/static as data —
+      nothing currently drives a mode switch from "VLC is foreground" or any
+      other app signal. Fix: a foreground-app watcher (not VLC-specific —
+      user explicitly rejected VLC-only detection) that maps
+      process-name → profile, configurable, with a manual override that always
+      wins.
+- [ ] **Oversmoothing complaint.** User: "mám pocit že moc vyhladzuješ".
+      `profiles.py` film profile has `smooth_alpha=0.75, attack_alpha=0.97` —
+      re-derive these from the controlled-source measurements, don't guess.
+- [ ] **EvniaServe/Precision Center re-occupies the USB device** intermittently,
+      killing the app's write access. Need a startup check + clear error state
+      in `/api/state`, not silent 0 fps.
+- [ ] Hot-plug: a process started before the Evnia was attached can stay in
+      `static`/fps 0 forever (stale DXGI outputs; `find_evnia_output_idx`
+      never recovers). Workaround exists: `scripts/restart_ambilight.ps1`.
+      Real fix: re-create factory or self-restart when output appears —
+      still unmerged.
+- [ ] Monitor USB hub sometimes fails enumeration after USB-C attach
+      (`VID_0000&PID_0002 Device Descriptor Request Failed`); workaround via
+      `pnputil /remove-device` + `/scan-devices` through the elevated relay.
+- [ ] DRM video (Chrome hardware overlay / Widevine) captures as black —
+      document the workaround (disable Chrome hardware acceleration) or
+      accept as a known limitation.
+- [ ] Port useful parts of the earlier Tkinter rewrite (rules engine, tests)
+      onto the working core — merge, don't replace the working original.
 
-## Phase 2 – live modes
+## Phase 2 — Background extension, not stretch (the actual open ask)
 
-- [ ] Add Direct capture smoke test with bounded frame rate and latency.
-- [ ] Add Video mode smoke test against a real window.
-- [ ] Add dropped-frame/error counters and payload hashes.
-- [ ] Keep a deterministic synthetic capture fixture for regression tests.
+**Definition (user's spec, verbatim intent):** LEDs must render an
+*extension* of the image — a virtual canvas larger than the screen, where
+colours already seen are kept in place and shifted by estimated background
+motion — not a stretch/interpolation of the edge pixel band. Read not just
+the in-frame edge strip (`edge_sampler.py` current behaviour, 24 of 44
+zones) but a band just past the visible edge too, with weight decaying by
+distance. On a hard cut, discard the old scene instantly — no bleed-through.
 
-## Phase 3 – physical validation
+Current code reality: `edge_sampler.py` has **zero** motion/memory concept.
+It is a pure per-frame edge-colour extractor (18 top + 3 left + 3 right,
+weighted mean with a chroma-accent override). `profiles.py` only tunes decay
+alpha, not spatial extrapolation. Grepping the whole repo for
+`scene_memory`/`virtual canvas` returns 0 code hits — only 4 doc mentions in
+`PERF_LOOP.md` that said "next" and never happened.
 
-- [ ] Validate all 44 zones and orientation.
+### 2.1 — Decisive experiment first (cheapest, run before writing any engine)
+- [ ] Shot: camera pans a lamp out past the right frame edge, holds, pans
+      back, then a hard cut. Watch the right-wall LEDs through that sequence
+      on the *current* (stretch-only) pipeline.
+  - (a) wall waits, then jumps stably when lamp returns → build a parallel
+        low-res decoder + measured time-advance (go to 2.2).
+  - (b) wall starts early and slowly catches up → a second decoder is
+        redundant versus a cheap directional filter; do NOT build 2.2.
+  - (c) the gap varies on repeats of the same transition → a fixed advance
+        won't work; measure capture/compute/write jitter first, before any
+        of 2.2/2.3.
+  - This test must NOT be run on "lamp already past the edge, staying put" —
+    that's the inverse case (object truly gone) and is out of scope here.
+
+### 2.2 — Virtual canvas + motion estimate (only if 2.1 says "a")
+- [ ] New isolated module `spikes/scene-memory/` (NOT touching
+      `edge_sampler.py` directly yet) — virtual canvas = screen size + N%
+      margin per side.
+- [ ] Cheap motion estimate: no full optical flow needed first pass — try
+      block-matching the outer edge band only (correlate last-frame edge
+      strip against this-frame edge strip, horizontal shift only). Escalate
+      to real optical flow only if block-match proves too noisy.
+- [ ] Shift the stored margin content by the estimated motion vector each
+      frame; decay unseen-for-N-frames content toward neutral.
+- [ ] Cut detection: large global frame delta (histogram or mean-abs-diff
+      above threshold) → flush the whole virtual canvas instantly, skip the
+      decay ramp.
+- [ ] Unit tests with synthetic pan/hold/cut sequences (same style as
+      `spikes/controlled-source/measure.py`) before any live wiring.
+
+### 2.3 — Wire into production (only after 2.2 passes its own synthetic gate)
+- [ ] Feature-flagged in `config.json` (`scene_memory: false` default) —
+      stable current behaviour stays the default until physically validated.
+- [ ] Physical validation: repeat the 2.1 lamp shot live, confirm the wall now
+      holds position through the pan and flushes cleanly on the cut.
+- [ ] Record result in `docs/EVIDENCE.md`, not just PERF_LOOP prose.
+
+## Phase 3 — Close the perf-loop measurement question (don't reopen it)
+
+The controlled-motion gate (>24 fresh fps) passed once at 25.13 fps
+(`spikes/controlled-source/README.md`) and missed once at 20.75 fps. This
+variance is unexplained but is **not allowed to block Phase 2** unless 2.1's
+jitter case (c) triggers — in that case, come back here first:
+- [ ] One more controlled run with CPU-load logging per sample (not just
+      three coarse `Get-Counter` snapshots) to see if the 20.75 vs 25.13 gap
+      correlates with system load.
+- [ ] If inconclusive after this single run, declare "variance accepted,
+      not a blocker" and stop measuring FPS in a circle.
+- [ ] Validate all 44 zones and orientation physically (carried over from the
+      old Phase 3 — still not closed out with recorded evidence).
 - [ ] Validate reconnect after backend/device interruption.
 - [ ] Validate restart persistence.
-- [ ] Record evidence in `docs/EVIDENCE.md`.
 
-## Phase 4 – improvements from data
+## Phase 4 — Universalization (user's explicit long-term ask)
 
-- [ ] Compare vendor-hub and direct-winusb latency/error rates.
-- [ ] Tune smoothing, gamma, black floor, brightness and centre-bar compensation from recorded metrics.
-- [ ] Add per-profile overrides only after the baseline path is stable.
+> "musí to byť univerzálnejšie nie web stránka ale appka, kde si vyberáš
+> program pri ktorom má byť aký režim... vlc je len jeden príklad."
 
-## Rules for the next agent
+- [ ] Config-driven process→profile map, editable without code changes.
+- [ ] f.lux-aware colour temperature read (user wants *live* temperature
+      pulled from f.lux, not computed — f.lux filters after the DXGI layer,
+      so `GetDeviceGammaRamp` reads raw cold values; must hook f.lux's own
+      state, not the display driver).
+- [ ] Compare vendor-hub and direct-WinUSB latency/error rates.
+- [ ] Tune smoothing, gamma, black floor, brightness and centre-bar
+      compensation from recorded metrics, not guesses — see Phase 1
+      oversmoothing complaint for the first concrete case.
+- [ ] Package for GitHub release with GPLv3 + "improvements must come back
+      as a PR" clause (already decided — confirm it's actually committed in
+      `LICENSE`/`README.md`, not just agreed in chat).
+
+## Rules for the next agent / next tick (carried over, still true)
 
 - Do not treat the vendor Precision Center UI as the own app.
 - Do not replay raw USB traces.
 - Do not claim hardware success from unit tests.
-- Keep exactly one phase active.
-- Before a mutating action, update `.task_journal.jsonl`; after it, record evidence or failure.
-- `NULL (Data Gap)` is the correct value for missing physical or latency data.
+- Keep exactly one phase active at a time; this file is the checklist, not
+  `PERF_LOOP.md` prose — if a perf tick produces a decision, write the
+  checkbox here, not just a paragraph there.
+- Before a mutating action, update `.task_journal.jsonl`; after it, record
+  evidence or failure.
+- `NULL (Data Gap)` is the correct value for missing physical or latency
+  data — do not round it up to "probably fine".
+- Commit and push at the end of every session that changes code — a plan
+  the user already had to repeat twice (4 Dec) does not get a third ask.

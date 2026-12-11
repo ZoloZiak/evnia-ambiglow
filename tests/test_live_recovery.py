@@ -3,6 +3,11 @@ from unittest.mock import Mock, patch
 import ambilight as a
 
 class LiveRecovery(unittest.TestCase):
+    def test_capture_timestamp_distinguishes_fresh_and_repeated_frames(self):
+        self.assertEqual(a.classify_capture_timestamp(None, 1.0), 'fresh')
+        self.assertEqual(a.classify_capture_timestamp(1.0, 1.1), 'fresh')
+        self.assertEqual(a.classify_capture_timestamp(1.1, 1.1), 'repeated')
+
     def test_hotplug_refreshes_cached_outputs_without_grabbing_a_frame(self):
         stale = 'Device[0] Output[0]: Res:(3840, 2160) Rot:0 Primary:True'
         attached = stale + '\nDevice[0] Output[1]: Res:(5120, 1440) Rot:0 Primary:False'

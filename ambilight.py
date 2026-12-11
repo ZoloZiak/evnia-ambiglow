@@ -85,6 +85,10 @@ live_state = {
     "flux_white": [1.0, 1.0, 1.0],
     "leds": [[108, 0, 0]] * TOTAL_LEDS,
     "preview_jpg_b64": "",
+    "capture_frames": 0,
+    "capture_fresh_frames": 0,
+    "capture_repeated_frames": 0,
+    "capture_last_timestamp": None,
 }
 test_override = {"until": 0.0, "leds": None}
 last_studio_poll = 0.0
@@ -116,6 +120,11 @@ def poll_flux_matrix() -> np.ndarray:
             if np.any(arr):
                 _flux_mat_3x3 = arr
     return _flux_mat_3x3
+
+
+def classify_capture_timestamp(previous: float | None, current: float) -> str:
+    """Classify a DXCam producer timestamp without inspecting frame pixels."""
+    return "fresh" if previous is None or current > previous else "repeated"
 
 
 class GUID(ctypes.Structure):
@@ -618,6 +627,7 @@ def main() -> None:
     last_sample_ts = 0.0
     target = current.copy()
     last_sent_bytes = b""
+    last_capture_timestamp = None
     fps_ema = 0.0
 
     try:
@@ -668,12 +678,19 @@ def main() -> None:
                 now_perf = time.perf_counter()
                 if now_perf - last_sample_ts >= (1.0 / cap_fps):
                     try:
-                        frame = cam.get_latest_frame()
+                        captured = cam.get_latest_frame(with_timestamp=True)
                     except Exception as exc:
                         live_state.update(capture=str(exc), fps=0.0)
                         drop_cam()
                         continue
-                    if frame is not None:
+                    if captured is not None:
+                        frame, capture_timestamp = captured
+                        freshness = classify_capture_timestamp(last_capture_timestamp, capture_timestamp)
+                        last_capture_timestamp = capture_timestamp
+                        with state_lock:
+                            live_state["capture_frames"] += 1
+                            live_state["capture_last_timestamp"] = capture_timestamp
+                            live_state[f"capture_{freshness}_frames"] += 1
                         live_state['capture'] = f'{frame.shape[1]} × {frame.shape[0]}'
                         target, bounds, small = sample_44_leds(frame, cfg)
                         dt_s = max(now_perf - last_sample_ts, 1e-3)
