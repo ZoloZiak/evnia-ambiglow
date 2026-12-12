@@ -44,11 +44,20 @@ checkboxes only flip after evidence, not after "should work now".
 - [ ] **EvniaServe/Precision Center re-occupies the USB device** intermittently,
       killing the app's write access. Need a startup check + clear error state
       in `/api/state`, not silent 0 fps.
-- [ ] Hot-plug: a process started before the Evnia was attached can stay in
-      `static`/fps 0 forever (stale DXGI outputs; `find_evnia_output_idx`
-      never recovers). Workaround exists: `scripts/restart_ambilight.ps1`.
-      Real fix: re-create factory or self-restart when output appears —
-      still unmerged.
+- [ ] **Hot-plug / boot race — confirmed root cause of "after Windows start it
+      never works" (12 Dec).** The HKCU Run entry `EvniaAmbilight` IS present
+      and correct, and the vendor app has NO autostart entry anywhere
+      (checked HKLM Run, both Startup folders, scheduled tasks, services) —
+      so the vendor is not what kills the boot run. The process started at
+      logon can stay in `static`/fps 0 forever (stale DXGI outputs;
+      `find_evnia_output_idx` never recovers), and on 12 Dec it was found
+      alive as PID 14260 with a DEAD `/api/state` — a silent zombie.
+      Workaround used: kill + `wscript //B scripts\ambilight_hidden.vbs`
+      (recovered to direct mode, 15.8 fps, 44-zone ACK).
+      Real fix: a supervisor loop inside the daemon — if no Evnia DXGI output
+      or `/api/state` unresponsive for N seconds, re-create the capture
+      factory, and self-restart as a last resort. Must also expose a
+      `health` field so a zombie is visible instead of silent.
 - [ ] Monitor USB hub sometimes fails enumeration after USB-C attach
       (`VID_0000&PID_0002 Device Descriptor Request Failed`); workaround via
       `pnputil /remove-device` + `/scan-devices` through the elevated relay.
