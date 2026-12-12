@@ -28,6 +28,64 @@ checkboxes only flip after evidence, not after "should work now".
 - [x] USB upstream confirmed; `/api/test_led` exercised during zone-mapping work (verify 18/44 zones note is still current, not stale).
 - [x] VLC live mode tested end-to-end multiple times (10 Dec ticks).
 
+## Measured facts — 12 Dec session (read before re-diagnosing anything)
+
+Four hypotheses were raised and **all four were killed by measurement**. Do not
+re-propose them without new evidence:
+
+1. **DRM/Widevine black capture** — dead. Capture returns real content during
+   playback (`col_max` min 163, no black columns at all).
+2. **R/B channel swap** — dead. Sent pure red, green, blue down the whole strip;
+   user physically saw red, green, blue in that order. Channels are correct.
+3. **Pillarbox misdetection** (16:9 on 32:9) — dead. Analysed six live preview
+   snapshots numerically with the production `detect_active_x_bounds` logic at
+   thresholds 14/35/60: every snapshot yields 100 % width via the `detect` path,
+   not the fallback. `active_bounds=[0,5120]` is CORRECT, not a failure.
+4. **GPU overlay compositing** — dead as a *fix*. A/B with Chrome flags during
+   fullscreen video: default 3.56 fresh/s, `--disable-gpu-compositing`
+   3.28 fresh/s, `--disable-gpu` 0.56 fresh/s. Disabling composition does not
+   help and `--disable-gpu` makes it worse.
+
+### The real symptom, measured independently of the daemon
+
+`spikes/dxgi_rate_probe.py` (counts timestamp advances AND actual pixel changes,
+so a classification bug is distinguishable from a true stall), run while a
+fullscreen video played:
+
+| metric | fullscreen video | idle desktop |
+|---|---|---|
+| polls | 21.3/s | 1.8/s |
+| timestamp advances | 6.2/s | 1.8/s |
+| **real pixel changes** | **0.2/s** | 1.6/s |
+
+Four pixel changes in twenty seconds of playing video. The frames arrive and are
+genuinely static, so this is NOT the daemon mis-counting freshness.
+
+`spikes/winrt_capture_probe.py` (WinRT Graphics Capture via `windows-capture`,
+which should include overlay planes) measured 0.5 pixel changes/s — **also
+blind**. But it also reported only 1.6 frames/s where WinRT should deliver ~60,
+which means the synthetic test harness (muted YouTube iframe with
+`--autoplay-policy=no-user-gesture-required`) probably never actually played.
+
+- [ ] **BLOCKED / NEXT: prove the test harness plays video before trusting any
+      capture-API conclusion.** Both capture APIs reporting "blind" with
+      implausibly low frame counts points at the harness, not at Windows. Verify
+      by capturing one frame to PNG and *looking* at it while content plays.
+      Only after the harness is proven should WinRT-vs-DXGI be judged.
+      Do NOT rewrite the capture layer before this is settled.
+
+### Colour: the blue cast is explained and fixed
+
+The user runs f.lux at 1200 K, but f.lux filters *after* the DXGI layer, so
+capture sees a raw cold screen. The daemon's own f.lux read is broken and
+reports `flux_white=[6500]` against a real 1200 K. With `kelvin=3000` the blue
+multiplier is only 0.431, too weak for such a cold source, so B dominated R
+(measured R=496 G=347 **B=512**, dom=B, frozen for tens of seconds).
+Setting `kelvin=1800, saturation=1.6` dropped B from 512 to 61 (8x) and flipped
+dominance back to R. Live via `POST /api/config`, no restart.
+
+
+
 ## Phase 1 — Unresolved user-reported bugs (10 Dec, still open)
 
 - [ ] **Mode switching broken outside VLC.** User (10 Dec): "stále nemám
