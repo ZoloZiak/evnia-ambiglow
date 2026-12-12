@@ -146,6 +146,13 @@ jitter case (c) triggers — in that case, come back here first:
       as a PR" clause (already decided — confirm it's actually committed in
       `LICENSE`/`README.md`, not just agreed in chat).
 
+## Developer feedback loop — Live Studio
+
+- [x] Opt-in debounced Python watcher invoking the existing hidden restart path; see `scripts/dev_reload.py` and README. Syntax failures skip the restart. This does not alter capture, smoothing or USB timing.
+- [x] Controlled live restart: watcher stopped PID 3924 and launched PID 14260. From the save signal, the new API responded at 11.03 s and first observed 44-zone app ACK at 11.48 s (Office/Direct). This measures deployment, not optical delay.
+- [ ] Verify restart preserves the effective profile: the controlled test resumed in Office, not Film as seen in an earlier live check; verify the profile immediately before and after in the same run before diagnosing persistence.
+- [ ] Separately measure screen-to-wall delay with a visible **on → off** transition, not the lamp moving outside the frame. Only revisit decoder lookahead if a repeatable fixed delay remains after separating it from smoothing.
+
 ## Rules for the next agent / next tick (carried over, still true)
 
 - Do not treat the vendor Precision Center UI as the own app.

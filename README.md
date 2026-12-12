@@ -114,6 +114,18 @@ The repository is deliberately split into small pieces:
 - `evnia_ambiglow/color.py` – provider boundary for Windows color correction and fallback providers.
 - `evnia_ambiglow/__main__.py` – the Tkinter desktop interface.
 
+## Live Studio development reload
+
+The recovered Live Studio (`ambilight.py`) is at <http://127.0.0.1:8765/>. It is separate from the Tkinter launcher above. To test Python changes against Live Studio, open one terminal in this repository and run:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\dev_reload.py
+```
+
+The watcher does not restart on startup. On Python edits at the repo root or in `evnia_ambiglow/`, it waits for 1.5 seconds of quiet, checks syntax, then invokes `scripts/restart_ambilight.ps1`. It ignores runtime config, tests and research. Refresh the browser for `studio.html` changes; the server reads it from disk without a daemon restart. `Ctrl+C` stops watching, not Live Studio. Add `--dry-run` to see reload decisions without touching the driver.
+
+This is a development-only process restart, not an in-process hot swap. Keep only one watcher running. Restart briefly interrupts lighting; syntax checking does not guarantee the new build will start, and there is no automatic rollback or readiness check. Do not run alongside another restart/deploy job.
+
 ## Tests
 
 The project uses the Python standard-library test runner:
