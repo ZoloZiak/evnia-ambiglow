@@ -561,9 +561,20 @@ class StudioHandler(BaseHTTPRequestHandler):
                 cfg_copy = dict(config)
             self._send(200, "application/json", json.dumps({"ok": True, "config": cfg_copy}).encode("utf-8"))
         elif self.path == "/api/test_led":
+            arr = np.zeros((TOTAL_LEDS, 3), dtype=np.uint8)
+            frame = data.get("frame")
+            if frame is not None:
+                # Full-frame override: [[r,g,b], ...] up to TOTAL_LEDS entries.
+                # Lets a client drive arbitrary patterns (rainbow sweep, per-zone
+                # diagnostics) without adding an animation loop to the daemon.
+                for i, px in enumerate(frame[:TOTAL_LEDS]):
+                    arr[i] = [max(0, min(255, int(c))) for c in px[:3]]
+                test_override["leds"] = arr
+                test_override["until"] = time.time() + float(data.get("duration", 1.5))
+                self._send(200, "application/json", b'{"ok":true}')
+                return
             idx = int(data.get("index", -1))
             side = data.get("side")
-            arr = np.zeros((TOTAL_LEDS, 3), dtype=np.uint8)
             if 0 <= idx < TOTAL_LEDS:
                 arr[idx] = [0, 255, 120]
             elif side == "right":
@@ -588,6 +599,7 @@ def main() -> None:
     dev = EvniaWinUSB()
     cam = None
     cam_running = False
+    active_cap_fps = 0
 
     def ensure_cam():
         nonlocal cam, cam_running
@@ -660,10 +672,20 @@ def main() -> None:
                     continue
                 cap_fps = max(15, int(cfg.get("target_fps", 30)))
                 led_hz = max(cap_fps, int(cfg.get("led_hz", 120)))
+                # DXCam bakes target_fps into start(); without this the config
+                # value only ever applied on the very first start, so editing
+                # target_fps at runtime silently did nothing.
+                if cam_running and cap_fps != active_cap_fps:
+                    try:
+                        cam.stop()
+                    except Exception:
+                        pass
+                    cam_running = False
                 if not cam_running:
                     try:
                         cam.start(target_fps=cap_fps, video_mode=True)
                         cam_running = True
+                        active_cap_fps = cap_fps
                     except Exception:
                         drop_cam()
                         time.sleep(1.0)
