@@ -66,10 +66,9 @@ class App:
         self._last_b64 = None
         self._lock = threading.Lock()
         self._build_ui()
-        self._apply_geometry()
-        # The WM overrides geometry set before mapping; re-apply on Map + once more.
-        self.root.bind("<Map>", lambda e: self._apply_geometry(), add="+")
-        self.root.after(1500, self._apply_geometry)
+        # The WM overrides geometry set before it has settled; apply the size
+        # once late, size-only, so the window stays movable/resizable afterwards.
+        self.root.after(2500, self._apply_geometry)
         self.root.after(150, self._poll)
 
     # ---------- layout ----------
@@ -181,20 +180,20 @@ class App:
 
     # ---------- geometry ----------
     def _apply_geometry(self):
+        """Set size only, never position. The user owns where the window sits
+        and how big it is; forcing +x+y is what made it stick to the edge."""
         r = self.root
         if self.wide:
-            r.geometry(f"{WIDE_W}x{WIDE_H}+{WIDE_POS[0]}+{WIDE_POS[1]}")
+            r.geometry(f"{WIDE_W}x{WIDE_H}")
             r.minsize(720, 560)
         else:
-            sw, sh_ = r.winfo_screenwidth(), r.winfo_screenheight()
-            r.geometry(f"{BAR_W}x{sh_ - BAR_MARGIN - 20}+{sw - BAR_W - 8}+20")
+            sh_ = r.winfo_screenheight()
+            r.geometry(f"{BAR_W}x{max(420, sh_ - 120)}")
             r.minsize(220, 420)
 
     def toggle_wide(self):
         self.wide = not self.wide
         self._apply_geometry()
-        # WM needs a tick after a geometry request before it sticks
-        self.root.after(80, self._apply_geometry)
         self.toggle_btn.config(text="◧ Veľké okno" if not self.wide else "◤ Pás")
         self._maybe_resize_preview()
 
