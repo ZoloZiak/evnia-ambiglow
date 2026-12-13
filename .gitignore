@@ -3,3 +3,4 @@ studio-profile/
 __pycache__/
 *.log
 captures/video_shots/
+scripts/vbs_debug.txt

@@ -6,6 +6,7 @@ button widens it into a large window (still one column - never side-by-side
 panels). Talks to the daemon on 127.0.0.1:8765.
 """
 import base64
+import ctypes
 import io
 import json
 import os
@@ -307,10 +308,25 @@ class App:
                 return
 
 
+def _single_instance():
+    """Named mutex: a second copy exits instead of stacking a second window."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = ctypes.c_void_p
+    handle = k32.CreateMutexW(None, False, "Local\\EvniaAmbilightStudio")
+    if not handle:
+        return None
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+        return False
+    return handle
+
+
 def main():
+    if _single_instance() is False:
+        return 0
     root = tk.Tk()
     App(root)
     root.mainloop()
+    return 0
 
 
 if __name__ == "__main__":

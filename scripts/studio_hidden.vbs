@@ -7,7 +7,7 @@ Dim fso, sh, root, cfg, line, home, pyw, script, env, f
 
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set sh = CreateObject("WScript.Shell")
-root = fso.GetParentFolderName(WScript.ScriptFullName)
+root = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName))
 script = root & "\studio_app.py"
 If Not fso.FileExists(script) Then WScript.Quit 2
 
@@ -22,12 +22,6 @@ f.Close
 If home = "" Then WScript.Quit 3
 pyw = home & "\pythonw.exe"
 If Not fso.FileExists(pyw) Then WScript.Quit 4
-
-' Single instance: refuse if an app instance is already running
-Set wmi = GetObject("winmgmts:\\.\root\cimv2")
-Set running = wmi.ExecQuery( _
-  "SELECT ProcessId FROM Win32_Process WHERE CommandLine LIKE '%studio_app.py%' AND Name LIKE 'python%'")
-If running.Count > 0 Then WScript.Quit 0
 
 Set env = sh.Environment("Process")
 env("PYTHONPATH") = root & "\.venv\Lib\site-packages"
