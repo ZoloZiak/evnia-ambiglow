@@ -67,8 +67,10 @@ class App:
         self._lock = threading.Lock()
         self._build_ui()
         # The WM overrides geometry set before it has settled; apply the size
-        # once late, size-only, so the window stays movable/resizable afterwards.
-        self.root.after(2500, self._apply_geometry)
+        # once late, size-only, and never over a window the user already resized.
+        self._w_at_2s = None
+        self.root.after(2000, self._snapshot_size)
+        self.root.after(2600, self._apply_default_size)
         self.root.after(150, self._poll)
 
     # ---------- layout ----------
@@ -190,6 +192,17 @@ class App:
             sh_ = r.winfo_screenheight()
             r.geometry(f"{BAR_W}x{max(420, sh_ - 120)}")
             r.minsize(220, 420)
+
+    def _snapshot_size(self):
+        self._w_at_2s = self.root.winfo_width()
+
+    def _apply_default_size(self):
+        """Apply the default narrow size once, late, and only if the window
+        hasn't been reshaped in the last fraction of a second. Position is
+        never touched, so the window stays movable."""
+        if self._w_at_2s is not None and abs(self.root.winfo_width() - self._w_at_2s) > 2:
+            return
+        self._apply_geometry()
 
     def toggle_wide(self):
         self.wide = not self.wide
