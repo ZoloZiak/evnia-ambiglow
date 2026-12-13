@@ -1,18 +1,5 @@
+.browser-profile/
+studio-profile/
 __pycache__/
-*.py[cod]
-.pytest_cache/
-.venv/
-venv/
-captures/
 *.log
-*.jpg
-*.png
-*.bmp
-config.local.json
-.evnia-ambiglow.json
-# runtime state written by ambilight.py / Studio (snapshot lives in research/recovered/config.json)
-/config.json
-
-# extracted vendor Electron package (30 Nov reverse-engineering artifact) — local reference only, never commit
-.cache_asar/
-.task_journal.jsonl
+captures/video_shots/
