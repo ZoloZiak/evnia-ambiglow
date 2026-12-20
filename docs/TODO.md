@@ -84,6 +84,27 @@ multiplier is only 0.431, too weak for such a cold source, so B dominated R
 Setting `kelvin=1800, saturation=1.6` dropped B from 512 to 61 (8x) and flipped
 dominance back to R. Live via `POST /api/config`, no restart.
 
+## Done without the panel (monitor unplugged)
+
+Checkboxes here flipped only after a read-back, not after the edit:
+
+- [x] HKCU Run `EvniaStudio` reads back as
+      `wscript //B //NoLogo scripts\studio_hidden.vbs`. `EvniaAmbilight` was
+      already present and was left alone.
+- [x] `find_evnia_output_idx` retries after a DXGI exception instead of
+      aborting both attempts. `python -m unittest tests.test_live_recovery`
+      → 5/5 OK. The venv has no pytest module, so this was unittest, not a
+      claimed pytest run.
+- [x] A missing panel no longer sits in `static` forever. Config persisted as
+      `profile=office`, `mode=live`, kelvin left at 1800. After kill +
+      `scripts\ambilight_hidden.vbs`, `GET /api/state` returned
+      `mode=waiting`, `health=waiting_for_output`,
+      `capture=Čakám na výstup Evnie 5120 × 1440`. Studio launcher brought up
+      exactly one `studio_app.py`.
+- [ ] Plugging the panel back in and seeing the wall follow: **NULL (Data Gap)**.
+      The wait loop is what should pick the 5120×1440 output up. Nobody watched
+      that transition.
+
 
 
 ## Phase 1 — Unresolved user-reported bugs (10 Dec, still open)

@@ -89,6 +89,7 @@ live_state = {
     "capture_fresh_frames": 0,
     "capture_repeated_frames": 0,
     "capture_last_timestamp": None,
+    "health": "starting",
 }
 test_override = {"until": 0.0, "leds": None}
 last_studio_poll = 0.0
@@ -364,8 +365,18 @@ def find_evnia_output_idx() -> int | None:
             if match:
                 return int(match[1])
         except Exception:
-            return None
+            # One stale factory or a missing panel must not abort the retry.
+            continue
     return None
+
+
+def should_reset_capture(seconds_without_frame: float, limit: float = 8.0) -> bool:
+    """A missing panel and a dead DXGI output look the same: no frames.
+
+    After `limit` seconds the camera has to be dropped so the output list is
+    rebuilt. Short gaps must return False, otherwise the loop flaps.
+    """
+    return float(seconds_without_frame) >= float(limit)
 
 
 def detect_active_x_bounds(small_bgr: np.ndarray) -> tuple[int, int]:
@@ -641,6 +652,7 @@ def main() -> None:
     last_sent_bytes = b""
     last_capture_timestamp = None
     fps_ema = 0.0
+    last_frame_mono = time.monotonic()
 
     try:
         while True:
@@ -667,7 +679,12 @@ def main() -> None:
 
             if want_direct:
                 if ensure_cam() is None:
-                    live_state.update(mode='waiting', capture='Čakám na výstup Evnie 5120 × 1440', fps=0.0)
+                    live_state.update(
+                        mode='waiting',
+                        capture='Čakám na výstup Evnie 5120 × 1440',
+                        fps=0.0,
+                        health='waiting_for_output',
+                    )
                     time.sleep(1.0)
                     continue
                 cap_fps = max(15, int(cfg.get("target_fps", 30)))
@@ -702,8 +719,9 @@ def main() -> None:
                     try:
                         captured = cam.get_latest_frame(with_timestamp=True)
                     except Exception as exc:
-                        live_state.update(capture=str(exc), fps=0.0)
+                        live_state.update(capture=str(exc), fps=0.0, health='capture_stalled')
                         drop_cam()
+                        last_frame_mono = time.monotonic()
                         continue
                     if captured is not None:
                         frame, capture_timestamp = captured
@@ -713,7 +731,9 @@ def main() -> None:
                             live_state["capture_frames"] += 1
                             live_state["capture_last_timestamp"] = capture_timestamp
                             live_state[f"capture_{freshness}_frames"] += 1
+                        last_frame_mono = time.monotonic()
                         live_state['capture'] = f'{frame.shape[1]} × {frame.shape[0]}'
+                        live_state['health'] = 'live'
                         target, bounds, small = sample_44_leds(frame, cfg)
                         dt_s = max(now_perf - last_sample_ts, 1e-3)
                         fps_ema = fps_ema * 0.9 + (1.0 / dt_s) * 0.1
@@ -731,6 +751,10 @@ def main() -> None:
                             live_state["flux_white"] = [read_live_flux_kelvin()]
                             if b64 is not None:
                                 live_state["preview_jpg_b64"] = b64
+                    elif should_reset_capture(time.monotonic() - last_frame_mono):
+                        drop_cam()
+                        last_frame_mono = time.monotonic()
+                        live_state["health"] = "capture_stalled"
 
                 # 120 Hz asymmetric attack/decay interpolation (fast flash attack, smooth fade-out)
                 step_decay, step_attack = smoothing_steps(cfg, cap_fps, led_hz)
@@ -743,6 +767,7 @@ def main() -> None:
                     if not dev.write_leds(raw):
                         direct_active = False
                         last_sent_bytes = b''
+                        live_state['health'] = 'usb_down'
                         continue
                     live_state['hardware'] = 'USB: potvrdený zápis 44 zón'
                     last_sent_bytes = raw
@@ -781,6 +806,7 @@ def main() -> None:
                 with state_lock:
                     live_state["fg_proc"] = proc
                     live_state["mode"] = "static"
+                    live_state["health"] = "static"
                     live_state["fps"] = 0.0
                     live_state["active_bounds"] = list(bounds)
                     live_state["leds"] = current.astype(int).tolist()

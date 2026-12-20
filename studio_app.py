@@ -238,7 +238,7 @@ class App:
             self._draw()
             self._maybe_preview(st.get("preview_jpg_b64"))
             self.status.config(
-                text=(f"mode={st.get('mode')}  fps={st.get('fps')}\n"
+                text=(f"mode={st.get('mode')}  fps={st.get('fps')}  {st.get('health') or ''}\n"
                       f"fg={str(st.get('fg_proc'))[:30]}\n"
                       f"bounds={st.get('active_bounds')}\n"
                       f"profile={cfg.get('profile')}  kelvin={cfg.get('kelvin')}"))
